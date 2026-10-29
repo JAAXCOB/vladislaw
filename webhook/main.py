@@ -59,6 +59,7 @@ def ensure_payroll_structure() -> None:
             "Бодров Максим",
             "Геннадий Щурихин",
             "Акименко Николай",
+            "Владимир Коняшин",
         ):
             sheet, column, created = ensure_employee_column(
                 settings.payroll_file_path,

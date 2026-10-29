@@ -39,6 +39,29 @@ def test_ensure_employee_column_is_idempotent_and_preserves_existing_data(tmp_pa
     assert saved_sheet.max_column == 6
 
 
+def test_konyashin_is_added_once_to_current_month(tmp_path):
+    payroll_path = tmp_path / "payroll.xlsx"
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "Октябрь"
+    sheet.append(["Дата", "VIN/Гос.номер ТС", "Услуга", "Геннадий Щурихин", "Акименко Николай"])
+    sheet.append(["2026-10-28", "А123АА797", "Эвакуация", None, 4500])
+    workbook.save(payroll_path)
+
+    at = datetime(2026, 10, 29, tzinfo=timezone.utc)
+    first = ensure_employee_column(payroll_path, "Владимир Коняшин", at=at)
+    second = ensure_employee_column(payroll_path, "Владимир Коняшин", at=at)
+
+    saved = openpyxl.load_workbook(payroll_path)
+    current = saved["Октябрь"]
+    assert first == ("Октябрь", 6, True)
+    assert second == ("Октябрь", 6, False)
+    assert current.cell(row=1, column=6).value == "Владимир Коняшин"
+    assert current.cell(row=2, column=5).value == 4500
+    assert current.max_column == 6
+    assert _match_employee_column(current, employee_header("Коняшин Владимир")) == 6
+
+
 def test_new_month_omits_inactive_employees_but_preserves_history(tmp_path):
     payroll_path = tmp_path / "evacuation.xlsx"
     workbook = openpyxl.Workbook()
