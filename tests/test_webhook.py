@@ -198,6 +198,87 @@ def test_fuzzy_close_does_not_enter_excel(monkeypatch) -> None:
     )
 
 
+def test_explicit_close_reaches_site_before_ai_failure(monkeypatch) -> None:
+    delivered = []
+    monkeypatch.setattr(main_module, "sync_explicit_close", lambda *args: delivered.append(args))
+    monkeypatch.setattr(
+        main_module,
+        "extract_job",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("AI unavailable")),
+    )
+
+    with pytest.raises(RuntimeError, match="AI unavailable"):
+        main_module.process_message(
+            "Заявка закрыта М959ОЕ797",
+            "Водитель",
+            "Водитель",
+            1_793_200_000_000,
+            -73220767988430,
+            "mid.close-before-ai",
+            is_edited=True,
+        )
+
+    assert delivered == [(-73220767988430, "mid.close-before-ai", "Заявка закрыта М959ОЕ797")]
+
+
+def test_explicit_close_is_sent_once_even_when_ai_misclassifies(monkeypatch) -> None:
+    delivered = []
+    monkeypatch.setattr(main_module, "sync_explicit_close", lambda *args: delivered.append(args))
+    monkeypatch.setattr(
+        main_module,
+        "sync_extracted_job",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("duplicate site sync")),
+    )
+    monkeypatch.setattr(
+        main_module,
+        "extract_job",
+        lambda *_args: ExtractedJob(is_closed_job_report=False),
+    )
+
+    main_module.process_message(
+        "Заявка закрыта М959ОЕ797",
+        "Водитель",
+        "Водитель",
+        1_793_200_000_000,
+        -73220767988430,
+        "mid.close-misclassified",
+    )
+
+    assert delivered == [(-73220767988430, "mid.close-misclassified", "Заявка закрыта М959ОЕ797")]
+
+
+@pytest.mark.parametrize(
+    ("text", "sender_is_bot"),
+    [
+        ("Заявка закрыта", False),
+        ("Заявка закрыта А123ВС797 для бота", False),
+        ("Заявка закрыта А123ВС797", True),
+        ("Закрыл заказ А123ВС797", False),
+    ],
+)
+def test_unverified_close_never_uses_fast_path(monkeypatch, text, sender_is_bot) -> None:
+    delivered = []
+    monkeypatch.setattr(main_module, "sync_explicit_close", lambda *args: delivered.append(args))
+    monkeypatch.setattr(
+        main_module,
+        "extract_job",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("stop after fast path")),
+    )
+
+    with pytest.raises(RuntimeError, match="stop after fast path"):
+        main_module.process_message(
+            text,
+            "Водитель",
+            "Водитель",
+            1_793_200_000_000,
+            -73220767988430,
+            "mid.unverified",
+            sender_is_bot=sender_is_bot,
+        )
+
+    assert delivered == []
+
+
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------

@@ -14,14 +14,19 @@ from fastapi import FastAPI, Header, HTTPException, Request, status
 from pydantic import ValidationError
 
 from webhook.config import settings
-from webhook.av_rescue_client import pending_sync_count, sync_extracted_job
+from webhook.av_rescue_client import pending_sync_count, sync_explicit_close, sync_extracted_job
 from webhook.event_inbox import enqueue, pending_count as inbox_pending_count, start_worker, stop_worker
 from webhook.excel_writer import append_job
 from webhook.extractor import extract_job
 from webhook.models import Update, UpdateType
 from webhook.open_jobs_tracker import OpenJobsTracker
 from webhook.payroll_writer import append_salary_row, ensure_employee_column
-from webhook.reporting_rules import employee_header, is_explicit_close_message
+from webhook.reporting_rules import (
+    employee_header,
+    is_bot_generated_message,
+    is_explicit_close_message,
+    normalize_plate,
+)
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -100,14 +105,29 @@ def process_message(
     chat_id: int | None,
     message_id: str | None,
     is_edited: bool = False,
+    sender_is_bot: bool = False,
 ) -> None:
     """
     Runs AI extraction and writes the result to Excel (and payroll, if configured).
     Executed by the durable inbox worker after the webhook is acknowledged.
     """
+    # Site closure must not depend on AI extraction, which is also used for
+    # the Excel reports and can fail independently. Require an explicit close
+    # and a plate so that a different order cannot be closed by a vague text.
+    explicit_close = bool(
+        message_id
+        and is_explicit_close_message(text)
+        and normalize_plate(text)
+        and "для бота" not in " ".join(text.split()).casefold()
+        and not is_bot_generated_message(text, sender_is_bot)
+    )
+    if explicit_close:
+        sync_explicit_close(chat_id, message_id, text)
+
     job = extract_job(text, sender_name)
 
-    sync_extracted_job(job, chat_id, message_id, text)
+    if not explicit_close:
+        sync_extracted_job(job, chat_id, message_id, text)
 
     if not job.is_closed_job_report:
         log.info("Message does not report a closed job | mid=%s", message_id)
@@ -175,6 +195,7 @@ def process_update_payload(raw_json: dict[str, Any]) -> None:
         chat_id,
         msg.body.mid if msg.body else None,
         update.update_type == UpdateType.message_edited,
+        bool(msg.sender and msg.sender.is_bot),
     )
 
 
