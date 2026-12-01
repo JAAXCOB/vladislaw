@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+
+# This file is root-owned and executed by sudo as maxbot. The only variable
+# input is a script basename; scripts are owned by maxdeploy, not avrexcel.
+test "$#" -eq 1 || exit 64
+case "$1" in
+    ''|*[!a-z0-9_-]*) exit 64 ;;
+esac
+dir=/opt/vladislaw/excel-maintenance
+script="$dir/$1.py"
+test "$(stat -c %U "$dir")" = maxdeploy || exit 65
+test "$(stat -c %a "$dir")" = 755 || exit 65
+test -f "$script" && test ! -L "$script" || exit 65
+test "$(stat -c %U "$script")" = maxdeploy || exit 65
+test "$(stat -c %a "$script")" = 644 || exit 65
+cd /opt/vladislaw
+exec /opt/vladislaw/.venv/bin/python "$script"
