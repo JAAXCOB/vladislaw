@@ -102,6 +102,9 @@ ln -s "$APP_ROOT/data" "$staging/data"
 old_release=$(readlink -f "$CURRENT_LINK")
 [ -d "$old_release" ] || fail "current release target is invalid"
 
+# mktemp creates the staging root as 0700. maxbot belongs to the maxdeploy
+# group but cannot enter a 0700 release directory after the symlink switch.
+chmod 0755 "$staging"
 mv "$staging" "$final_release"
 staging=
 rm -f -- "$RUNTIME_DIR/current.next"
