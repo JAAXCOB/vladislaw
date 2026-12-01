@@ -267,3 +267,76 @@ def test_edited_message_updates_payroll_amount_without_duplicate(tmp_path):
     assert saved_sheet.max_row == 2
     assert saved_sheet.cell(row=2, column=4).value == 4590
     assert saved["_MAX_MESSAGE_INDEX"].sheet_state == "veryHidden"
+
+
+def test_december_report_adds_five_percent_but_payroll_keeps_raw_amount(tmp_path):
+    report_path = tmp_path / "report.xlsx"
+    report = openpyxl.Workbook()
+    november = report.active
+    november.title = "Ноябрь 26"
+    november.append(["Дата", "VIN/Гос.номер ТС", "Услуга", "Сумма"])
+    report.save(report_path)
+
+    payroll_path = tmp_path / "payroll.xlsx"
+    payroll = openpyxl.Workbook()
+    december = payroll.active
+    december.title = "Декабрь"
+    december.append(["Дата", "VIN/Гос.номер ТС", "Услуга", "Геннадий Щурихин"])
+    payroll.save(payroll_path)
+
+    timestamp = int(datetime(2026, 12, 1, 12, tzinfo=timezone.utc).timestamp() * 1000)
+    job = _closed_job("А123ВС797", 4501)
+    assert append_job(report_path, job, timestamp) == ("Декабрь 26", True)
+    assert append_job(report_path, job, timestamp) == ("Декабрь 26", False)
+    append_salary_row(payroll_path, job, timestamp, "Геннадий Щурихин")
+
+    saved_report = openpyxl.load_workbook(report_path)
+    assert saved_report["Декабрь 26"].max_row == 2
+    assert saved_report["Декабрь 26"]["D2"].value == "=ROUND(4501*105/100,2)"
+    assert saved_report["Декабрь 26"]["D2"].data_type == "f"
+    saved_payroll = openpyxl.load_workbook(payroll_path)
+    assert saved_payroll["Декабрь"]["D2"].value == 4501
+
+
+def test_december_report_edit_replaces_formula_without_duplicate(tmp_path):
+    report_path = tmp_path / "report.xlsx"
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "Декабрь 26"
+    sheet.append(["Дата", "VIN/Гос.номер ТС", "Услуга", "Сумма"])
+    workbook.save(report_path)
+
+    timestamp = int(datetime(2026, 12, 2, 12, tzinfo=timezone.utc).timestamp() * 1000)
+    append_job(report_path, _closed_job("А123ВС797", 4500), timestamp, message_id="mid-1")
+    append_job(
+        report_path,
+        _closed_job("А123ВС797", 5000),
+        timestamp,
+        message_id="mid-1",
+        is_edited=True,
+    )
+    saved = openpyxl.load_workbook(report_path)
+    assert saved["Декабрь 26"].max_row == 2
+    assert saved["Декабрь 26"]["D2"].value == "=ROUND(5000*105/100,2)"
+
+
+def test_december_surcharge_does_not_expose_max_text_as_formula(tmp_path):
+    report_path = tmp_path / "report.xlsx"
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "Декабрь 26"
+    sheet.append(["Дата", "VIN/Гос.номер ТС", "Услуга", "Сумма"])
+    workbook.save(report_path)
+
+    job = ExtractedJob(
+        is_closed_job_report=True,
+        license_plate="А123ВС797",
+        services=[ServiceItem(name='=HYPERLINK("https://invalid")', price_rub=100)],
+        total_amount_rub=100,
+    )
+    timestamp = int(datetime(2026, 12, 2, 12, tzinfo=timezone.utc).timestamp() * 1000)
+    append_job(report_path, job, timestamp)
+    saved = openpyxl.load_workbook(report_path)["Декабрь 26"]
+    assert saved["C2"].value.startswith("'=")
+    assert saved["C2"].data_type == "s"
+    assert saved["D2"].value == "=ROUND(100*105/100,2)"

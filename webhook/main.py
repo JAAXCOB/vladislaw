@@ -20,7 +20,7 @@ from webhook.excel_writer import append_job
 from webhook.extractor import extract_job
 from webhook.models import Update, UpdateType
 from webhook.open_jobs_tracker import OpenJobsTracker
-from webhook.payroll_writer import append_salary_row, ensure_employee_column
+from webhook.payroll_writer import append_salary_row
 from webhook.reporting_rules import (
     employee_header,
     is_bot_generated_message,
@@ -54,28 +54,12 @@ app = FastAPI(title="MAX Webhook", version="0.3.0")
 
 @app.on_event("startup")
 def ensure_payroll_structure() -> None:
-    """Apply safe, idempotent payroll schema updates before accepting events."""
+    """Start processing without recreating manually retired employee columns."""
     if not settings.payroll_file_path:
         log.warning("PAYROLL_FILE_PATH not set — payroll structure was not checked")
-    else:
-        for employee_name in (
-            "Буревич Антон",
-            "Николай Большаков",
-            "Бодров Максим",
-            "Геннадий Щурихин",
-            "Акименко Николай",
-            "Владимир Коняшин",
-        ):
-            sheet, column, created = ensure_employee_column(
-                settings.payroll_file_path,
-                employee_name,
-            )
-            log.info(
-                "Payroll employee column ready | sheet='%s' | column=%d | created=%s",
-                sheet,
-                column,
-                created,
-            )
+    # New monthly sheets inherit active columns from the preceding month when
+    # append_salary_row first writes a job. Do not bootstrap hard-coded names:
+    # that would recreate columns retired by the payroll owner on restart.
     start_worker(process_update_payload)
 
 

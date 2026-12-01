@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from copy import copy
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from pathlib import Path
 
 import openpyxl
@@ -42,6 +42,8 @@ MONTH_NAMES = {
 DEFAULT_FONT = Font(name="Calibri", size=11)
 CENTER_ALIGN = Alignment(horizontal="center")
 DATE_FORMAT = "mm-dd-yy"
+REPORT_SURCHARGE_START = date(2026, 12, 1)
+REPORT_SURCHARGE_PERCENT = 5
 
 # Light fill for rows that need human re-checking (needs_review=True)
 REVIEW_FILL = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
@@ -223,15 +225,31 @@ def _write_job_row(
     amount: int | None,
     needs_review: bool,
 ) -> None:
-    row = [job_date, plate, service_text, amount]
-    for col_idx, value in enumerate(row, 1):
+    for col_idx, value in enumerate((job_date, plate, service_text), 1):
         ws.cell(row=target_row, column=col_idx).value = safe_excel_text(value)
+    # The formula is generated from a validated integer, never from MAX text.
+    # User-controlled fields above must still pass through safe_excel_text.
+    ws.cell(row=target_row, column=4).value = _report_amount(job_date, amount)
     for col in range(1, 5):
         cell = ws.cell(row=target_row, column=col)
         cell.font = DEFAULT_FONT
         cell.alignment = CENTER_ALIGN
         cell.fill = REVIEW_FILL if needs_review else PatternFill()
     ws.cell(row=target_row, column=1).number_format = DATE_FORMAT
+    if isinstance(ws.cell(row=target_row, column=4).value, str) and ws.cell(row=target_row, column=4).data_type == "f":
+        ws.cell(row=target_row, column=4).number_format = '#,##0.00'
+
+
+def _report_amount(job_date: date | str, amount: int | None) -> int | str | None:
+    """Add five percent in the general report only; payroll keeps the raw amount."""
+    if isinstance(job_date, str):
+        try:
+            job_date = date.fromisoformat(job_date)
+        except ValueError:
+            return amount
+    if amount is None or job_date < REPORT_SURCHARGE_START:
+        return amount
+    return f"=ROUND({amount}*{100 + REPORT_SURCHARGE_PERCENT}/100,2)"
 
 
 def _find_duplicate_row(
@@ -245,7 +263,7 @@ def _find_duplicate_row(
         if (
             _date_value(ws.cell(row=row, column=1).value) == job_date
             and str(ws.cell(row=row, column=2).value or "").strip().upper() == plate.strip().upper()
-            and ws.cell(row=row, column=4).value == amount
+            and ws.cell(row=row, column=4).value in (amount, _report_amount(job_date, amount))
         ):
             return row
     return None
