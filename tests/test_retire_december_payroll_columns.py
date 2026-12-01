@@ -18,6 +18,7 @@ def _workbook(path: Path, *, amount_in_retired_column: bool = False) -> None:
         ["Дата", "VIN/Гос.номер ТС", "Услуга"]
         + [f"Водитель {col}" for col in range(4, 22)]
     )
+    december["F1"] = None
     december.cell(2, 1, "2026-12-01")
     december.cell(2, 2, "А222АА797")
     december.cell(2, 4, 5000)

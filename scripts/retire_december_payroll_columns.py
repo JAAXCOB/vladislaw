@@ -51,9 +51,12 @@ def retire_december_columns(path: str | Path, *, apply: bool = False) -> dict:
         raise ValueError("December sheet has fewer than 20 columns")
 
     removed_headers = [sheet.cell(1, col).value for col in RETIRE_COLUMNS]
-    if not all(isinstance(header, str) and header.strip() for header in removed_headers):
-        raise ValueError("Every requested column must have a non-empty employee header")
-    if len({header.strip().casefold() for header in removed_headers}) != len(removed_headers):
+    if removed_headers[0] is not None:
+        raise ValueError("Column F must have an empty header in the December payroll sheet")
+    employee_headers = removed_headers[1:]
+    if not all(isinstance(header, str) and header.strip() for header in employee_headers):
+        raise ValueError("Every requested employee column must have a non-empty header")
+    if len({header.strip().casefold() for header in employee_headers}) != len(employee_headers):
         raise ValueError("Requested columns contain duplicate employee headers")
     # A styled Excel sheet can report 1,048,576 used rows. Inspect only cells
     # that actually exist in the workbook instead of traversing that range.
